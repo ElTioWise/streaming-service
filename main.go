@@ -45,7 +45,7 @@ func uploadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// 3. Crear una carpeta temporal para guardar el video crudo
+	// 3. Crear una carpeta temporal para guardar  el video crudo
 	tempDir := "uploads"
 	os.MkdirAll(tempDir, os.ModePerm)
 	tempFilePath := filepath.Join(tempDir, handler.Filename)
