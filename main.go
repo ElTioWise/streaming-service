@@ -13,7 +13,7 @@ import (
 
 // connectToRabbitMQ establece la conexión con RabbitMQ
 func connectToRabbitMQ() (*amqp.Connection, *amqp.Channel) {
-	conn, err := amqp.Dial("amqp://9s9WVVwwcVuSPXmr:3J~rtQXYMCFMvS6bU0zY6NbDuoYl0ocV@shinkansen.proxy.rlwy.net:47977/")
+	conn, err := amqp.Dial("")
 	if err != nil {
 		log.Fatalf("Error al conectar con RabbitMQ: %s", err)
 	}
@@ -81,7 +81,11 @@ func uploadHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Fatalf("Error al declarar la cola: %s", err)
 	}
-
+	absPath, err := filepath.Abs(filepath.Join("uploads", handler.Filename))
+	if err != nil {
+		log.Printf("Error al obtener ruta absoluta: %v", err)
+		return
+	}
 	// El mensaje será la ruta al archivo que el worker debe procesar
 	body := tempFilePath
 	err = ch.Publish(
@@ -91,7 +95,7 @@ func uploadHandler(w http.ResponseWriter, r *http.Request) {
 		false,  // immediate
 		amqp.Publishing{
 			ContentType: "text/plain",
-			Body:        []byte(body),
+			Body:        []byte(absPath),
 		},
 	)
 	if err != nil {

@@ -38,7 +38,7 @@ func createMinioClient() *minio.Client {
 
 func main() {
 	// 1. Conectarse a RabbitMQ
-	conn, err := amqp.Dial("amqp://9s9WVVwwcVuSPXmr:3J~rtQXYMCFMvS6bU0zY6NbDuoYl0ocV@shinkansen.proxy.rlwy.net:47977")
+	conn, err := amqp.Dial("")
 	failOnError(err, "Error al conectar con RabbitMQ")
 	defer conn.Close()
 
@@ -106,47 +106,57 @@ func main() {
 
 			log.Printf("⚙️  Iniciando transcodificación a DASH...")
 
-			// 7. Ejecutar el comando FFmpeg para crear el stream DASH
-			// -re: Lee el input a su framerate nativo.
-			// -i: Archivo de entrada.
-			// -map 0:v -map 0:a: Usa el primer stream de video y el primer stream de audio.
-			// -c:v libx264 -c:a aac: Codecs de video y audio.
-			// -b:v 800k -b:a 128k: Bitrates para video y audio.
-			// -use_template 1 -use_timeline 0: Opciones de formato para DASH.
-			// -f dash: Formato de salida.
-			// manifest.mpd: Nombre del archivo manifiesto.
-			cmd := exec.Command("ffmpeg",
+			cmd := exec.Command("c:/ffmpeg/bin/ffmpeg.exe",
+				"-y", // Sobrescribir sin preguntar
 				"-i", inputFilePath,
-				"-map", "0:v", "-map", "0:a",
+				"-g", "60",
+				"-keyint_min", "48",
+				"-map", "0:v", "-map", "0:a?",
 				"-c:v", "libx264", "-c:a", "aac",
 				"-b:v", "800k", "-b:a", "128k",
+				"-seg_duration", "4",
 				"-use_template", "1", "-use_timeline", "0",
 				"-f", "dash",
-				filepath.Join(outputDirPath, "manifest.mpd"),
+				"manifest.mpd",
+				//filepath.Join(outputDirPath, "manifest.mpd"),
 			)
-
-			// Ejecutar y capturar la salida (útil para depurar)
-			output, err := cmd.CombinedOutput()
+			cmd.Dir = outputDirPath
+			//cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			err = cmd.Run()
 			if err != nil {
-				log.Printf("Error al ejecutar FFmpeg: %s\nOutput: %s\n", err, string(output))
-				continue // Ir al siguiente mensaje
+				log.Printf("❌ Error al ejecutar FFmpeg: %s", err)
+				continue
 			}
-
-			log.Printf("✅ Transcodificación completada.")
-
-			// 8. Subir los archivos generados a MinIO
-			log.Printf("⬆️  Subiendo archivos a MinIO...")
-
+			log.Printf("✅ FFmpeg completado exitosamente")
+			log.Printf("📋 Archivos generados:")
 			files, err := os.ReadDir(outputDirPath)
-			failOnError(err, "No se pudo leer el directorio de salida")
-
+			if err != nil {
+				log.Printf("❌ Error al leer directorio: %v", err)
+				continue
+			}
 			for _, file := range files {
+				fileInfo, _ := os.Stat(filepath.Join(outputDirPath, file.Name()))
+				log.Printf("   📄 %s (%.2f MB)", file.Name(), float64(fileInfo.Size())/(1024*1024))
 				filePath := filepath.Join(outputDirPath, file.Name())
-				objectName := filepath.Join(outputDirName, file.Name()) // Ruta dentro del bucket
+				//objectName := filepath.Join(outputDirName, file.Name()) // Ruta dentro del bucket
+				objectName := outputDirName + "/" + file.Name()
+				opts := minio.PutObjectOptions{}
 
-				_, err = minioClient.FPutObject(ctx, bucketName, objectName, filePath, minio.PutObjectOptions{})
-				failOnError(err, "Error al subir "+file.Name())
-				log.Printf("   -> Subido %s", objectName)
+				// Si el archivo es el manifiesto, forzamos el Content-Type correcto
+				if strings.HasSuffix(file.Name(), ".mpd") {
+					opts.ContentType = "application/dash+xml"
+					log.Printf("   -> Forzando Content-Type a 'application/dash+xml' para el manifiesto")
+				}
+
+				_, err = minioClient.FPutObject(ctx, bucketName, objectName, filePath, opts)
+				if err != nil {
+					log.Printf("❌ Error al subir %s: %v", objectName, err)
+				} else {
+					log.Printf("   -> Subido %s", objectName)
+				}
+				//failOnError(err, "Error al subir "+file.Name())
+				//log.Printf("   -> Subido %s", objectName)
 			}
 
 			log.Println("🎉 Proceso completado exitosamente.")
